@@ -464,10 +464,10 @@ function setHomeMusicVisible(show){
   }
 }
 
-/* อ่านข้อความภาษาอังกฤษด้วย Web Speech API — ไม่ฝังไฟล์เสียง */
+/* อ่านข้อความภาษาอังกฤษด้วย Web Speech API — ปรับการจัดการคิวสำหรับ iOS */
 function speakText(text, language='en-US'){
   if(!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)){
-    alert('เบราว์เซอร์นี้ไม่รองรับระบบอ่านออกเสียง กรุณาใช้ Safari, Chrome หรือ Edge รุ่นล่าสุด');
+    alert('อุปกรณ์นี้ไม่รองรับระบบอ่านออกเสียง กรุณาตรวจสอบการตั้งค่าเบราว์เซอร์');
     return;
   }
 
@@ -475,36 +475,36 @@ function speakText(text, language='en-US'){
   const phrase = String(text || '').trim();
   if(!phrase) return;
 
-  // ยกเลิกเสียงก่อนหน้า เพื่อไม่ให้เสียงซ้อนกัน
-  speech.cancel();
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  // iOS บางเวอร์ชันอาจไม่เริ่มเสียง หาก cancel() ถูกเรียกทั้งที่ไม่มีเสียงค้างอยู่
+  // จึงยกเลิกเฉพาะเมื่อมีเสียงกำลังเล่นหรือมีรายการรอจริง ๆ
+  if(speech.speaking || speech.pending){
+    speech.cancel();
+  }
 
   const utterance = new SpeechSynthesisUtterance(phrase);
   utterance.lang = language;
   utterance.rate = 0.85;
   utterance.pitch = 1;
 
-  // เลือกเสียง English ที่ระบบมีให้ หากยังไม่มีรายการเสียงก็ใช้เสียงเริ่มต้นของระบบ
-  const chooseVoice = () => {
-    const voices = speech.getVoices();
-    const wanted = language.toLowerCase();
-    const voice = voices.find(v => v.lang && v.lang.toLowerCase() === wanted)
-      || voices.find(v => v.lang && v.lang.toLowerCase().startsWith(wanted.split('-')[0]));
-    if(voice) utterance.voice = voice;
-  };
-  chooseVoice();
+  // ใช้เสียง English ที่มีอยู่แล้ว หาก iOS ยังไม่คืนรายการเสียง ให้ระบบเลือกเสียงเริ่มต้นเอง
+  const voices = speech.getVoices();
+  const wanted = language.toLowerCase();
+  const voice = voices.find(v => v.lang && v.lang.toLowerCase() === wanted)
+    || voices.find(v => v.lang && v.lang.toLowerCase().startsWith(wanted.split('-')[0]));
+  if(voice) utterance.voice = voice;
 
   utterance.onerror = (event) => {
     console.warn('Speech synthesis error:', event.error);
-    if(event.error === 'voice-unavailable' || event.error === 'language-unavailable'){
-      alert('อุปกรณ์นี้ยังไม่มีเสียงภาษาอังกฤษ กรุณาตรวจสอบการตั้งค่าเสียง English ของอุปกรณ์');
-    }
   };
 
-  // สำคัญ: เรียก speak() ทันทีจากการแตะปุ่ม ไม่ใช้ await หรือ setTimeout
-  speech.resume();
+  // ต้องสั่ง speak โดยตรงภายในการแตะปุ่ม เพื่อรักษา user gesture ของ Safari
+  if(isIOS) speech.resume();
   speech.speak(utterance);
-} 
-document.querySelectorAll('[data-category]').forEach(link=>{
+  if(!isIOS) speech.resume();
+}document.querySelectorAll('[data-category]').forEach(link=>{
   link.addEventListener('click',event=>{
     event.preventDefault();
     openCategory(link.dataset.category);
