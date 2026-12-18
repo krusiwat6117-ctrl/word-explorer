@@ -464,10 +464,10 @@ function setHomeMusicVisible(show){
   }
 }
 
-/* อ่านข้อความภาษาอังกฤษด้วยระบบเสียงของเบราว์เซอร์ */
-async function speakText(text, language='en-US'){
+/* อ่านข้อความภาษาอังกฤษด้วย Web Speech API — ไม่ฝังไฟล์เสียง */
+function speakText(text, language='en-US'){
   if(!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)){
-    alert('เบราว์เซอร์นี้ไม่รองรับเสียงอ่าน กรุณาเปิดด้วย Google Chrome หรือ Microsoft Edge');
+    alert('เบราว์เซอร์นี้ไม่รองรับระบบอ่านออกเสียง กรุณาใช้ Safari, Chrome หรือ Edge รุ่นล่าสุด');
     return;
   }
 
@@ -475,55 +475,36 @@ async function speakText(text, language='en-US'){
   const phrase = String(text || '').trim();
   if(!phrase) return;
 
-  // ยกเลิกเสียงก่อนหน้า แล้วปลุก speech engine ก่อนส่งข้อความใหม่
+  // ยกเลิกเสียงก่อนหน้า เพื่อไม่ให้เสียงซ้อนกัน
   speech.cancel();
-  speech.resume();
-
-  let voices = speech.getVoices();
-
-  // บางเบราว์เซอร์คืนรายการเสียงว่างในครั้งแรก ให้รอโหลดเสียงช่วงสั้น ๆ
-  if(!voices.length){
-    voices = await new Promise(resolve => {
-      let finished = false;
-      const done = () => {
-        if(finished) return;
-        finished = true;
-        speech.removeEventListener('voiceschanged', onChanged);
-        resolve(speech.getVoices());
-      };
-      const onChanged = () => {
-        if(speech.getVoices().length) done();
-      };
-      speech.addEventListener('voiceschanged', onChanged);
-      setTimeout(done, 1400);
-    });
-  }
 
   const utterance = new SpeechSynthesisUtterance(phrase);
   utterance.lang = language;
-  utterance.rate = 0.88;
+  utterance.rate = 0.85;
   utterance.pitch = 1;
 
-  const lang = language.toLowerCase();
-  const voice = voices.find(v => v.lang && v.lang.toLowerCase() === lang)
-    || voices.find(v => v.lang && v.lang.toLowerCase().startsWith(lang.split('-')[0]));
-  if(voice) utterance.voice = voice;
+  // เลือกเสียง English ที่ระบบมีให้ หากยังไม่มีรายการเสียงก็ใช้เสียงเริ่มต้นของระบบ
+  const chooseVoice = () => {
+    const voices = speech.getVoices();
+    const wanted = language.toLowerCase();
+    const voice = voices.find(v => v.lang && v.lang.toLowerCase() === wanted)
+      || voices.find(v => v.lang && v.lang.toLowerCase().startsWith(wanted.split('-')[0]));
+    if(voice) utterance.voice = voice;
+  };
+  chooseVoice();
 
   utterance.onerror = (event) => {
-    console.error('Speech synthesis error:', event.error);
+    console.warn('Speech synthesis error:', event.error);
     if(event.error === 'voice-unavailable' || event.error === 'language-unavailable'){
-      alert('อุปกรณ์นี้ยังไม่มีเสียงภาษาอังกฤษ กรุณาติดตั้งเสียง English ในการตั้งค่าเสียงของอุปกรณ์');
-    }else if(event.error !== 'canceled' && event.error !== 'interrupted'){
-      alert('ระบบเสียงอ่านไม่สามารถเริ่มทำงานได้ ลองเปิดเว็บไซต์ด้วย Chrome หรือ Edge อีกครั้งนะครับ');
+      alert('อุปกรณ์นี้ยังไม่มีเสียงภาษาอังกฤษ กรุณาตรวจสอบการตั้งค่าเสียง English ของอุปกรณ์');
     }
   };
 
-  // หน่วงเล็กน้อยหลัง cancel ช่วยแก้ปัญหา speech engine บางเวอร์ชันไม่เริ่มอ่าน
-  setTimeout(() => {
-    speech.resume();
-    speech.speak(utterance);
-  }, 80);
-}document.querySelectorAll('[data-category]').forEach(link=>{
+  // สำคัญ: เรียก speak() ทันทีจากการแตะปุ่ม ไม่ใช้ await หรือ setTimeout
+  speech.resume();
+  speech.speak(utterance);
+} 
+document.querySelectorAll('[data-category]').forEach(link=>{
   link.addEventListener('click',event=>{
     event.preventDefault();
     openCategory(link.dataset.category);
