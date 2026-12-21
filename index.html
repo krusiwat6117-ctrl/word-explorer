@@ -473,34 +473,54 @@ function speakText(text, language = 'en-US') {
     return;
   }
 
-  const phrase = String(text || '').trim();
+  const phrase = String(text || '').replace(/\s+/g, ' ').trim();
   if (!phrase) return;
 
   const synth = window.speechSynthesis;
-
-  // ยกเลิกเสียงเดิมก่อนเริ่มข้อความใหม่
   synth.cancel();
 
   const utterance = new SpeechSynthesisUtterance(phrase);
-  utterance.lang = language;
-  utterance.rate = 0.9;
-  utterance.pitch = 1;
-  utterance.volume = 1;
-
-  // เลือกเสียงภาษาอังกฤษที่มีในอุปกรณ์ ถ้าไม่มีให้ใช้เสียงเริ่มต้น
+  const wantedLang = String(language || 'en-US').toLowerCase();
   const voices = synth.getVoices();
-  const wantedLang = language.toLowerCase();
-  const selectedVoice =
-    voices.find(v => v.lang && v.lang.toLowerCase() === wantedLang) ||
-    voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en'));
+
+  // ให้คะแนนเสียงภาษาอังกฤษที่ฟังเป็นธรรมชาติกว่า โดยเน้น US English
+  // และเสียง Enhanced/Premium หากอุปกรณ์มีให้เลือก
+  const scoreVoice = (voice) => {
+    const name = (voice.name || '').toLowerCase();
+    const lang = (voice.lang || '').toLowerCase();
+    let score = 0;
+
+    if (lang === wantedLang) score += 30;
+    else if (lang.startsWith('en-us')) score += 24;
+    else if (lang.startsWith('en')) score += 12;
+
+    if (/enhanced|premium|natural|neural/.test(name)) score += 35;
+    if (/samantha|ava|zoe|jenny|aria|guy|jason|google us english/.test(name)) score += 18;
+    if (/compact|novelty|whisper|bells/.test(name)) score -= 50;
+
+    // เสียงในเครื่องมักตอบสนองสม่ำเสมอกว่าเสียงที่ต้องเรียกผ่านเครือข่าย
+    if (voice.localService) score += 3;
+    return score;
+  };
+
+  const englishVoices = voices.filter(v =>
+    v.lang && v.lang.toLowerCase().startsWith('en')
+  );
+  const selectedVoice = englishVoices
+    .slice()
+    .sort((a, b) => scoreVoice(b) - scoreVoice(a))[0];
 
   if (selectedVoice) utterance.voice = selectedVoice;
+  utterance.lang = selectedVoice ? selectedVoice.lang : language;
+  utterance.rate = 0.92;
+  utterance.pitch = 1;
+  utterance.volume = 1;
 
   utterance.onerror = event => {
     console.warn('Speech synthesis error:', event.error);
   };
 
-  // เรียก speak ทันทีใน click handler เพื่อรักษา user gesture ของ Safari
+  // เรียก speak ทันทีจากปุ่มที่ผู้ใช้กด เพื่อให้ทำงานได้กับ Safari บน iOS
   synth.speak(utterance);
 }
 document.querySelectorAll('[data-category]').forEach(link=>{
